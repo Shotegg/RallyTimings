@@ -201,7 +201,14 @@ function calculate() {
 }
 
 function escapeHtml(value) { const div = document.createElement('div'); div.textContent = value; return div.innerHTML; }
-function copyResults() { navigator.clipboard.writeText([...$('#results-body').rows].map((row) => [...row.cells].map((cell) => cell.innerText.replace(/\n/g, ' ')).join(' | ')).join('\n')).then(() => { $('#copy-results').textContent = 'Copied'; setTimeout(() => $('#copy-results').textContent = 'Copy', 1400); }); }
+function copyResults() {
+  const text = [...$('#results-body').rows].map(row => {
+    const [player, target, marchTime, time] = row.cells;
+    const name = player.firstChild.textContent.trim().replace(/^\s*\[[^\[\]]+\]\s*/, '');
+    return [name, time.textContent.trim(), target.textContent.trim(), marchTime.textContent.trim()].join(' | ');
+  }).join('\n');
+  navigator.clipboard.writeText(text).then(() => { $('#copy-results').textContent = 'Copied'; setTimeout(() => $('#copy-results').textContent = 'Copy', 1400); });
+}
 
 function allianceTag(name) {
   const match = /^\s*\[([^\[\]]+)\]/.exec(name);
