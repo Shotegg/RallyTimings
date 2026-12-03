@@ -33,7 +33,8 @@ function addPlayer(data = {}) {
   row.querySelector('.pet-bonus').value = data.petBonus ?? DEFAULT_PET_BONUS_PERCENT;
   row.querySelector('.pet-countdown').value = data.petsUntil ? formatCountdown(Number(data.petsUntil) - Date.now()) : formatCountdown(petDurationMs(row));
   row.dataset.petsUntil = data.petsUntil || '';
-  row.querySelector('.remove').addEventListener('click', () => { row.remove(); save(); });
+  row.querySelector('.remove').addEventListener('click', () => { row.remove(); refreshAllianceFilters(); applyPlayerFilter(); save(); });
+  row.querySelector('.player-name').addEventListener('input', () => { refreshAllianceFilters(); applyPlayerFilter(); });
   row.querySelector('.player-side').addEventListener('change', () => { applyPlayerFilter(); save(); });
   row.querySelector('.player-pets').addEventListener('change', (event) => {
     row.dataset.petsUntil = event.target.checked ? String(Date.now() + petDurationMs(row)) : '';
@@ -47,6 +48,7 @@ function addPlayer(data = {}) {
   });
   row.querySelectorAll('input, select').forEach((input) => input.addEventListener('input', save));
   players.append(row);
+  refreshAllianceFilters();
   updatePetRow(row);
   enableDrag(row);
 }
@@ -167,7 +169,7 @@ function calculate() {
   if (mode === 'buffer' && (bufferInput.value === '' || !bufferInput.validity.valid || !Number.isInteger(bufferSeconds))) return alert('Enter a buffer between 0 and 86400 seconds.');
   let arrival = arrivalText ? arrivalFromTime(arrivalText) : null;
   const selectedSide = $('#target-side-filter').value;
-  const output = getPlayers().filter(player => (selectedSide === 'all' || player.side === selectedSide) && player.targets[activeTab] && Number.isFinite(player.x) && Number.isFinite(player.y)).map(player => ({ ...player, target: activeTab })).map(player => ({ ...player, ...march(player) }));
+  const output = getPlayers().filter(player => matchesPlayerFilter(selectedSide, player.side, player.name) && player.targets[activeTab] && Number.isFinite(player.x) && Number.isFinite(player.y)).map(player => ({ ...player, target: activeTab })).map(player => ({ ...player, ...march(player) }));
   if (mode === 'arrival' && (!arrivalText || Number.isNaN(arrival?.getTime()))) return alert('Enter a valid arrival time in UTC.');
   if (!output.length) return alert('No enabled players with coordinates match the selected filter.');
   for (const player of output) player.schedulingSeconds = player.seconds + (mode === 'arrival' ? HIDDEN_MARCH_SECONDS : 0);
@@ -201,13 +203,42 @@ function calculate() {
 function escapeHtml(value) { const div = document.createElement('div'); div.textContent = value; return div.innerHTML; }
 function copyResults() { navigator.clipboard.writeText([...$('#results-body').rows].map((row) => [...row.cells].map((cell) => cell.innerText.replace(/\n/g, ' ')).join(' | ')).join('\n')).then(() => { $('#copy-results').textContent = 'Copied'; setTimeout(() => $('#copy-results').textContent = 'Copy', 1400); }); }
 
+function allianceTag(name) {
+  const match = /^\s*\[([^\[\]]+)\]/.exec(name);
+  return match ? match[1].trim() : '';
+}
+function displayPlayerName(name, tag) {
+  const cleanTag = typeof tag === 'string' ? tag.trim().replace(/^\[|\]$/g, '') : '';
+  return cleanTag && !allianceTag(name) ? `[${cleanTag}]${name}` : name;
+}
+function matchesPlayerFilter(filter, side, name) {
+  if (filter === 'all') return true;
+  if (filter === 'ally' || filter === 'enemy') return side === filter;
+  return filter.startsWith('alliance:') && allianceTag(name) === filter.slice('alliance:'.length);
+}
+function refreshAllianceFilters() {
+  const tags = [...new Set([...players.rows].map(row => allianceTag(row.querySelector('.player-name').value)).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  for (const selector of ['#side-filter', '#target-side-filter']) {
+    const select = $(selector);
+    const previous = select.value;
+    select.querySelectorAll('option[data-alliance]').forEach(option => option.remove());
+    for (const tag of tags) {
+      const option = document.createElement('option');
+      option.value = `alliance:${tag}`;
+      option.textContent = `[${tag}]`;
+      option.dataset.alliance = 'true';
+      select.append(option);
+    }
+    select.value = [...select.options].some(option => option.value === previous) ? previous : 'all';
+  }
+}
 function applyPlayerFilter() {
   const query = $('#player-search').value.trim().toLowerCase();
   const side = $('#side-filter').value;
   [...players.rows].forEach((row) => {
     const name = row.querySelector('.player-name').value.toLowerCase();
     const rowSide = row.querySelector('.player-side').value;
-    row.hidden = Boolean((query && !name.includes(query)) || (side !== 'all' && rowSide !== side));
+    row.hidden = Boolean((query && !name.includes(query)) || !matchesPlayerFilter(side, rowSide, row.querySelector('.player-name').value));
   });
 }
 
@@ -221,7 +252,7 @@ function replaceNames() {
     const input = row.querySelector('.player-name');
     input.value = input.value.replace(expression, replacement);
   });
-  applyPlayerFilter(); save();
+  refreshAllianceFilters(); applyPlayerFilter(); save();
 }
 
 function exportData() {
@@ -297,7 +328,8 @@ function applyTargetSideFilter() {
   const side = $('#target-side-filter').value;
   const group = getPlayers();
   $('#target-players').querySelectorAll('tr').forEach((row, index) => {
-    row.hidden = side !== 'all' && group[index]?.side !== side;
+    const player = group[index];
+    row.hidden = !player || !matchesPlayerFilter(side, player.side, player.name);
   });
 }
 $('#target-side-filter').addEventListener('change', () => { applyTargetSideFilter(); $('.results').hidden = true; });
@@ -365,19 +397,27 @@ $('#load-mightpulse').addEventListener('click', async () => {
     const candidates = ranked.filter(rank => rank.governor_id || rank.fid).map(rank => {
       const id = String(rank.governor_id || rank.fid); const player = byId.get(id) || {};
       const coord = value => value == null || value === '' || !Number.isFinite(Number(value)) ? '' : Number(value);
-      return { playerId: id, name: player.nick_name || rank.nick_name || `Player ${id}`, x: coord(player.x), y: coord(player.y), fresh: player.fresh ?? details.fresh };
+      const name = player.nick_name || rank.nick_name || `Player ${id}`;
+      const tag = player.alliance?.abbr || player.alliance_abbr || rank.alliance?.abbr || rank.alliance_abbr || '';
+      return { playerId: id, name: displayPlayerName(name, tag), allianceTag: tag, x: coord(player.x), y: coord(player.y), fresh: player.fresh ?? details.fresh };
     });
     status.textContent = `Select ${side === 'ally' ? 'allies' : 'enemies'} to add. Existing players with the same ID and side are skipped.`;
     const box = $('#mightpulse-preview');
     box.innerHTML = candidates.map((player, index) => `<label class="candidate"><input type="checkbox" value="${index}" checked><span>${escapeHtml(player.name)} ? ${player.x === '' ? '?' : player.x}, ${player.y === '' ? '?' : player.y}${player.fresh === false ? ' ? cached' : ''}</span></label>`).join('') + '<button type="button" class="button secondary" id="add-candidates">Add selected players</button>';
     $('#add-candidates').addEventListener('click', () => {
-      let added = 0, skipped = 0;
+      let added = 0, skipped = 0, tagged = 0;
       [...box.querySelectorAll('input:checked')].forEach(input => {
         const player = candidates[Number(input.value)];
-        if ([...players.rows].some(row => row.dataset.playerId === player.playerId && row.querySelector('.player-side').value === side)) { skipped++; return; }
+        const existing = [...players.rows].find(row => row.dataset.playerId === player.playerId && row.querySelector('.player-side').value === side);
+        if (existing) {
+          const nameInput = existing.querySelector('.player-name');
+          const updated = displayPlayerName(nameInput.value, player.allianceTag);
+          if (updated !== nameInput.value) { nameInput.value = updated; tagged++; }
+          skipped++; return;
+        }
         addPlayer({ ...player, side }); added++;
       });
-      save(); applyPlayerFilter(); box.replaceChildren(); status.textContent = `Added ${added} player(s); skipped ${skipped} already present.`;
+      refreshAllianceFilters(); save(); applyPlayerFilter(); box.replaceChildren(); status.textContent = `Added ${added} player(s); skipped ${skipped} already present; added alliance tags to ${tagged} existing player(s).`;
     });
   } catch (error) { status.textContent = `Could not load players: ${error.message}. Check the Worker URL, key, kingdom and network connection.`; }
 });
@@ -394,7 +434,7 @@ $('#export-data').addEventListener('click', exportData);
 $('#import-data').addEventListener('click', () => $('#import-file').click());
 $('#import-file').addEventListener('change', (event) => { if (event.target.files[0]) importData(event.target.files[0]); event.target.value = ''; });
 document.querySelectorAll('input[name="calculation-mode"]').forEach((input) => input.addEventListener('change', () => { updateCalculationMode(); save(); }));
-$('#clear-all').addEventListener('click', () => { if (confirm('Remove all players?')) { players.replaceChildren(); localStorage.removeItem(STORAGE_KEY); $('.results').hidden = true; } });
+$('#clear-all').addEventListener('click', () => { if (confirm('Remove all players?')) { players.replaceChildren(); refreshAllianceFilters(); localStorage.removeItem(STORAGE_KEY); $('.results').hidden = true; } });
 
 const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || localStorage.getItem('rally-timings-v1') || 'null');
 $('#arrival-time').value = saved?.arrival?.slice(-8) || utcTimeValue();
