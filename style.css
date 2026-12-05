@@ -41,6 +41,10 @@ td input { min-width:78px; padding:9px; } .player-name { min-width:130px; }
 
 .worker-url { margin-top:18px; }
 .target-overview .pet-toggle { white-space:nowrap; }
+.target-overview td input[type="checkbox"] { accent-color:var(--deep); min-width:0; width:auto; margin:0; padding:0; }
+.target-overview th:nth-child(2), .target-overview td:nth-child(2) { width:95px; }
+.target-overview th:nth-child(3), .target-overview td:nth-child(3) { width:120px; }
+.target-overview td:last-child, .target-overview th:last-child { text-align:left; }
 
 .target-filter { display:flex; align-items:center; gap:12px; margin-top:18px; }
 .target-filter select { width:auto; min-width:150px; }

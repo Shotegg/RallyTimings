@@ -315,12 +315,12 @@ function selectTab(tab) {
   $('#target-players').innerHTML = group.map((player, index) => {
     const valid = Number.isFinite(player.x) && Number.isFinite(player.y);
     const duration = valid ? `${march({ ...player, target: tab }).seconds} sec` : 'Missing coordinates';
-    return `<tr><td>${escapeHtml(player.name)}</td><td>${player.side === 'enemy' ? 'Enemy' : 'Ally'}</td><td>${valid ? `${player.x}, ${player.y}` : '?'}</td><td class="target-march">${duration}</td><td><label class="pet-toggle"><input class="target-pet" type="checkbox" data-pet-index="${index}" ${player.petsActive ? 'checked' : ''} aria-label="Toggle pets"><span class="target-pet-status">${player.petsActive ? formatCountdown(player.petsUntil - Date.now()) : 'Off'}</span></label></td><td><label class="enabled-toggle"><input type="checkbox" data-player-index="${index}" ${player.targets[tab] ? 'checked' : ''} aria-label="Include player for ${target.name}"><span>${player.targets[tab] ? 'On' : 'Off'}</span></label></td></tr>`;
+    return `<tr><td>${escapeHtml(player.name)}</td><td><input type="checkbox" data-player-index="${index}" ${player.targets[tab] ? 'checked' : ''} aria-label="Include player for ${target.name}"></td><td><label class="pet-toggle"><input class="target-pet" type="checkbox" data-pet-index="${index}" ${player.petsActive ? 'checked' : ''} aria-label="Toggle pets"><span class="target-pet-status">${player.petsActive ? formatCountdown(player.petsUntil - Date.now()) : ''}</span></label></td><td class="target-march">${duration}</td><td>${valid ? `${player.x}, ${player.y}` : '?'}</td><td>${player.side === 'enemy' ? 'Enemy' : 'Ally'}</td></tr>`;
   }).join('');
   $('#target-players').querySelectorAll('[data-player-index]').forEach(input => input.addEventListener('change', () => {
     const row = players.rows[Number(input.dataset.playerIndex)];
     const targets = JSON.parse(row.dataset.targets); targets[tab] = input.checked; row.dataset.targets = JSON.stringify(targets);
-    input.nextElementSibling.textContent = input.checked ? 'On' : 'Off'; $('.results').hidden = true; save();
+    $('.results').hidden = true; save();
   }));
   $('#target-players').querySelectorAll('[data-pet-index]').forEach(input => input.addEventListener('change', () => {
     const row = players.rows[Number(input.dataset.petIndex)];
@@ -349,7 +349,7 @@ function updateTargetPets() {
     if (!player) return;
     if (input.checked && !player.petsActive) $('.results').hidden = true;
     input.checked = player.petsActive;
-    input.nextElementSibling.textContent = player.petsActive ? formatCountdown(player.petsUntil - Date.now()) : 'Off';
+    input.nextElementSibling.textContent = player.petsActive ? formatCountdown(player.petsUntil - Date.now()) : '';
     const cell = input.closest('tr').querySelector('.target-march');
     cell.textContent = Number.isFinite(player.x) && Number.isFinite(player.y) ? `${march({ ...player, target: activeTab }).seconds} sec` : 'Missing coordinates';
   });
